@@ -62,7 +62,13 @@ fun AppUpdatesCard() {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
 
-    var repoInput by remember { mutableStateOf(prefs.getString(KEY_GITHUB_REPO, "").orEmpty()) }
+    var repoInput by remember {
+        mutableStateOf(
+            prefs.getString(KEY_GITHUB_REPO, "")
+                .orEmpty()
+                .ifBlank { "fousee1/Fousee-Mealplanner" }
+        )
+    }
     var state by remember { mutableStateOf<UpdateCheckState>(UpdateCheckState.Idle) }
 
     val currentVersion = BuildConfig.VERSION_NAME
@@ -245,13 +251,15 @@ private suspend fun checkLatestGitHubRelease(repoSlug: String, currentVersion: S
                         val body = resp.body?.string().orEmpty()
                         val json = JSONObject(body)
                         val tag = json.optString("tag_name").trim()
+                        val releaseTitle = json.optString("name").trim()
+                        val versionCandidate = if (tag.any { it.isDigit() }) tag else releaseTitle
                         val htmlUrl = json.optString("html_url").trim()
                         val notes = json.optString("body").trim()
-                        if (tag.isBlank() || !htmlUrl.startsWith("https://github.com/")) {
+                        if (versionCandidate.isBlank() || !htmlUrl.startsWith("https://github.com/")) {
                             return@withContext UpdateCheckState.Message("Release info was incomplete on GitHub.")
                         }
-                        if (isNewerVersion(tag, currentVersion)) {
-                            UpdateCheckState.UpdateAvailable(tag = tag, releaseUrl = htmlUrl, notes = notes)
+                        if (isNewerVersion(versionCandidate, currentVersion)) {
+                            UpdateCheckState.UpdateAvailable(tag = versionCandidate, releaseUrl = htmlUrl, notes = notes)
                         } else {
                             UpdateCheckState.UpToDate(currentVersion)
                         }
