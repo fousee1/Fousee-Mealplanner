@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-mealplan-cdfa4b71-73b8-4dbc-887a-0fc0a70c43c9</string>
+    <string name="recaptcha_site_key" translatable="false">6LeOpk0uAAAAAFse9j8VJ44tGvlepWs7hvOddGqc</string>
+</resources>

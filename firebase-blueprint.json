@@ -1,0 +1,81 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile linking a signed-in Google user to their shared household.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "User display name from Google Sign-In." },
+        "email": { "type": "string", "description": "User email address from Google Sign-In." },
+        "householdId": { "type": "string", "description": "ID of the active household document." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "householdId", "createdAt", "updatedAt"]
+    },
+    "Household": {
+      "title": "Household",
+      "description": "Shared meal planning household for two people with invite code and store preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the household creator." },
+        "name": { "type": "string", "description": "Display name of the household." },
+        "inviteCode": { "type": "string", "description": "Six-character uppercase code for spouse joining." },
+        "lastJoinCode": { "type": "string", "description": "Transient code submitted by joining member." },
+        "memberUids": { "type": "array", "description": "Bounded list (max 10) of authorized member UIDs." },
+        "energy": { "type": "integer", "description": "Weekly cooking energy rating from 0 to 10." },
+        "weekStart": { "type": "string", "description": "ISO Monday date of the current active week (yyyy-MM-dd)." },
+        "stores": { "type": "array", "description": "Ordered shopping stores list (max 30)." },
+        "priceMatchStores": { "type": "array", "description": "Editable list of Superstore price-match eligible stores (max 30)." },
+        "postalCode": { "type": "string", "description": "Canadian postal code for automatic local flyer price-matching." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerId", "name", "inviteCode", "memberUids", "energy", "weekStart", "createdAt", "updatedAt"]
+    },
+    "InviteLookup": {
+      "title": "InviteLookup",
+      "description": "Exact-code invite lookup mapping a 6-character code to a householdId.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the household creator." },
+        "householdId": { "type": "string", "description": "Target household document ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["ownerId", "householdId", "createdAt"]
+    },
+    "HouseholdDataDoc": {
+      "title": "HouseholdDataDoc",
+      "description": "Named state document inside a household (meals, plan, inventory, shopping, priceMatch, history, todos).",
+      "type": "object",
+      "properties": {
+        "updatedBy": { "type": "string", "description": "UID of the member who last updated this document." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "items": { "type": "array", "description": "Bounded array of domain records (max 250)." },
+        "weekStart": { "type": "string", "description": "Optional ISO Monday date string for plan document." },
+        "energy": { "type": "integer", "description": "Optional weekly energy rating 0..10." },
+        "lastEnergyPromptWeek": { "type": "string", "description": "Optional ISO week string when the energy wheel was last shown." }
+      },
+      "required": ["updatedBy", "updatedAt", "items"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile linking each authenticated user to their active household."
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteLookup" },
+      "description": "Exact-code lookup allowing a spouse to find and join a shared household."
+    },
+    "/households/{householdId}": {
+      "schema": { "$ref": "#/entities/Household" },
+      "description": "Shared household settings, member list, invite code, energy, and editable stores."
+    },
+    "/households/{householdId}/data/{docId}": {
+      "schema": { "$ref": "#/entities/HouseholdDataDoc" },
+      "description": "Real-time synced household documents: meals, plan, inventory, shopping, priceMatch, history."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Fousee",
+  "description": "Shared weekly meal planner, photo recipe library, Superstore shopping list, pantry inventory, and price-match helper for two.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

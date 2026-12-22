@@ -1,0 +1,182 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDataDocId(docId) {
+      return docId in ['meals', 'plan', 'inventory', 'shopping', 'priceMatch', 'history', 'todos'];
+    }
+
+    function isHouseholdMember(householdId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/households/$(householdId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.memberUids;
+    }
+
+    // --- Entity Validators ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.householdId is string && data.householdId.size() >= 1 && data.householdId.size() <= 128 &&
+        (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100)) &&
+        (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 200)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvite(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.householdId is string && data.householdId.size() >= 1 && data.householdId.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidHousehold(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 16 &&
+        (!('lastJoinCode' in data) || data.lastJoinCode == null || (data.lastJoinCode is string && data.lastJoinCode.size() <= 16)) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 10 &&
+        data.memberUids[0] is string &&
+        data.energy is int && data.energy >= 0 && data.energy <= 10 &&
+        data.weekStart is string && data.weekStart.size() >= 8 && data.weekStart.size() <= 20 &&
+        (!('stores' in data) || (data.stores is list && data.stores.size() <= 30 && (data.stores.size() == 0 || data.stores[0] is string))) &&
+        (!('priceMatchStores' in data) || (data.priceMatchStores is list && data.priceMatchStores.size() <= 30 && (data.priceMatchStores.size() == 0 || data.priceMatchStores[0] is string))) &&
+        (!('postalCode' in data) || data.postalCode == null || (data.postalCode is string && data.postalCode.size() <= 16)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHouseholdData(data) {
+      return data.updatedBy is string && data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        data.items is list && data.items.size() <= 250 &&
+        (!('weekStart' in data) || data.weekStart == null || (data.weekStart is string && data.weekStart.size() <= 20)) &&
+        (!('energy' in data) || data.energy == null || (data.energy is int && data.energy >= 0 && data.energy <= 10)) &&
+        (!('lastEnergyPromptWeek' in data) || data.lastEnergyPromptWeek == null || (data.lastEnergyPromptWeek is string && data.lastEnergyPromptWeek.size() <= 20));
+    }
+
+    // --- /users/{userId} (Private profile, PII isolated to owner) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'householdId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'householdId', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidHouseholdOrProfileUpdate(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'householdId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isValidHouseholdOrProfileUpdate(userId) {
+      return isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- /invites/{inviteCode} (Exact-code lookup only, no list) ---
+    match /invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+
+      allow create: if isSignedIn() &&
+        isValidId(inviteCode) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().keys().hasAll(['ownerId', 'householdId', 'createdAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'householdId', 'createdAt']) &&
+        isValidInvite(incoming()) &&
+        exists(/databases/$(database)/documents/households/$(incoming().householdId)) &&
+        get(/databases/$(database)/documents/households/$(incoming().householdId)).data.ownerId == request.auth.uid;
+
+      allow delete: if isSignedIn() && isValidId(inviteCode) && existing().ownerId == request.auth.uid;
+    }
+
+    // --- /households/{householdId} (Shared two-person household) ---
+    match /households/{householdId} {
+      allow get: if isSignedIn() && isValidId(householdId) && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+        isValidId(householdId) &&
+        incoming().ownerId == request.auth.uid &&
+        request.auth.uid in incoming().memberUids &&
+        incoming().keys().hasAll(['ownerId', 'name', 'inviteCode', 'memberUids', 'energy', 'weekStart', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'name', 'inviteCode', 'lastJoinCode', 'memberUids', 'energy', 'weekStart', 'stores', 'priceMatchStores', 'postalCode', 'createdAt', 'updatedAt']) &&
+        isValidHousehold(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(householdId) &&
+        isValidHousehold(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().createdAt == existing().createdAt && (
+          // Action 1: Existing member updates household metadata
+          (request.auth.uid in existing().memberUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'energy', 'weekStart', 'stores', 'priceMatchStores', 'postalCode', 'updatedAt'])) ||
+          // Action 2: Spouse joins household by presenting exact inviteCode
+          (existing().memberUids.size() < 10 &&
+            !(request.auth.uid in existing().memberUids) &&
+            request.auth.uid in incoming().memberUids &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+            incoming().lastJoinCode == existing().inviteCode &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'lastJoinCode', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() && isValidId(householdId) && existing().ownerId == request.auth.uid;
+
+      // --- /households/{householdId}/data/{docId} (Live synced named docs, no list) ---
+      match /data/{docId} {
+        allow get: if isSignedIn() &&
+          isValidId(householdId) &&
+          isValidDataDocId(docId) &&
+          isHouseholdMember(householdId);
+
+        allow create: if isSignedIn() &&
+          isValidId(householdId) &&
+          isValidDataDocId(docId) &&
+          incoming().keys().hasAll(['updatedBy', 'updatedAt', 'items']) &&
+          incoming().keys().hasOnly(['updatedBy', 'updatedAt', 'items', 'weekStart', 'energy', 'lastEnergyPromptWeek']) &&
+          isValidHouseholdData(incoming()) &&
+          isHouseholdMember(householdId);
+
+        allow update: if isSignedIn() &&
+          isValidId(householdId) &&
+          isValidDataDocId(docId) &&
+          isValidHouseholdData(incoming()) &&
+          isHouseholdMember(householdId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['updatedBy', 'updatedAt', 'items', 'weekStart', 'energy', 'lastEnergyPromptWeek']);
+
+        allow delete: if isSignedIn() &&
+          isValidId(householdId) &&
+          isValidDataDocId(docId) &&
+          isHouseholdMember(householdId);
+      }
+    }
+  }
+}
